@@ -1,0 +1,45 @@
+# Local planning notes (schedule, milestones). Never public.
+project-plan/
+
+# Build output
+build/
+cmake-build-*/
+out/
+
+# Tooling caches and generated files
+.cache/
+compile_commands.json
+CMakeUserPresets.json
+
+# Editors
+.vscode/
+.idea/
+*.swp
+*~
+
+# Claude Code local files
+CLAUDE.local.md
+.claude/settings.local.json
+
+# Debugging and profiling output
+core
+core.*
+vgcore.*
+perf.data*
+*.prof
+callgrind.out.*
+
+# Compiled objects, in case something builds outside build/
+*.o
+*.a
+*.so
+*.log
+
+# Saved index files (generated from course material).
+# Do not ignore a bare "index/" here, it would hide the src/index module.
+# Add the real file extension after the M5 on-disk format decision.
+*.idx
+
+# Course PDFs must never be committed. Only fixtures you made are allowed.
+*.pdf
+!tests/fixtures/**/*.pdf
