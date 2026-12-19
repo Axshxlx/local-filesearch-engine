@@ -43,3 +43,7 @@ callgrind.out.*
 # Course PDFs must never be committed. Only fixtures you made are allowed.
 *.pdf
 !tests/fixtures/**/*.pdf
+
+# Github keys should not be committed.
+github_*
+

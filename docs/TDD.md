@@ -52,11 +52,10 @@ Open: `O(n)`, ligatures, accents, Greek letters and math symbols. A sample of `p
 | Module | In | Out |
 |---|---|---|
 | `extract` | PDF path | list of page texts, in page order (split on form feed). A broken PDF reports an error and the run continues |
-| `index` | a term | its Postings (page ID, positions). Unknown term: empty list |
-| `rank` | the Postings for each query term, plus the page table | pages sorted by BM25 score, and PDFs scored by the sum of their three best pages |
+| `index` | a term | its Postings (page ID, positions). Owns the page table. Unknown term: empty list |
+| `rank` | the Postings for each query term, reads query term using `const` to prevent modification | pages sorted by BM25 score, and PDFs scored by the sum of their three best pages |
 
 ## Still to write
 
-- Which module owns the page table
 - Test and benchmark plan
 - PDF viewer that opens at a given page
