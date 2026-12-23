@@ -104,3 +104,11 @@ Length is stored once per page, trading one cheap lookup for less space. Each pa
 Change detection means words get added after the vector is built, and inserting them one at a time costs $O(n)$ each. Instead I sort only the $m$ new terms and merge them with the existing $n$, which costs $O(n + m \log m)$.
 
 I expect to add files in weekly or biweekly bursts, and I don't want the tool to lag behind them. Reads happen far more often than inserts, and a `vector` keeps terms next to each other in memory, so walking a prefix block is friendlier to the cache than a `std::map`. Both find the start of the block in $O(\log n)$.
+
+## Day 10 [ 12 / 23 / 2026 ]
+**Decisions:**
+- No custom hyphen heuristic. `pdftotext` runs in default mode.
+
+## Hyphenated words
+
+PDFs split words like `execu-` / `tion` across lines. I planned a word list check to decide when to join them, but `pdftotext` already rejoins them by default (tested on 24.02), while `-layout` does not. The cost is that real compounds break too: `well-` / `known` becomes `wellknown`. I accept that over adding a dependency and more code.
