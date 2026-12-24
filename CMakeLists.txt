@@ -15,6 +15,11 @@ target_include_directories(tokenizer PUBLIC text)
 target_link_libraries(tokenizer PUBLIC ICU::uc)
 target_compile_options(tokenizer PRIVATE -Wall -Wextra -Wpedantic)
 
+# extract module (runs pdftotext, from poppler-utils)
+add_library(extract extract/extract_pages.cpp)
+target_include_directories(extract PUBLIC extract)
+target_compile_options(extract PRIVATE -Wall -Wextra -Wpedantic)
+
 # Tests
 include(FetchContent)
 FetchContent_Declare(
@@ -32,3 +37,11 @@ add_executable(tokenizer_test tests/tokenizer_test.cpp)
 target_link_libraries(tokenizer_test PRIVATE tokenizer GTest::gtest_main)
 target_compile_options(tokenizer_test PRIVATE -Wall -Wextra -Wpedantic)
 gtest_discover_tests(tokenizer_test)
+
+add_executable(extract_test tests/extract_test.cpp)
+target_link_libraries(extract_test PRIVATE extract GTest::gtest_main)
+target_compile_options(extract_test PRIVATE -Wall -Wextra -Wpedantic)
+target_compile_definitions(extract_test PRIVATE
+    FIXTURE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures")
+# The timeout turns a hang (a pipe nobody reads) into a failure.
+gtest_discover_tests(extract_test PROPERTIES TIMEOUT 30)

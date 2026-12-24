@@ -1,5 +1,7 @@
 #include "extract_pages.hpp"
 
+#include <system_error>
+
 std::optional<std::vector<std::string>> page_extractor(const std::filesystem::path& filepath){
     /* Checks whether the file is a 
     regular file, like a PDF named notes.pdf
@@ -7,9 +9,13 @@ std::optional<std::vector<std::string>> page_extractor(const std::filesystem::pa
     file specified does not exist, is_regular_file()
     returns false.
     pdftotext handles the possibilities of the file being
-    a PDF but broken,or encrypted or a non-PDF file.*/
-    if(!std::filesystem::is_regular_file(filepath)){
-        std::cerr << "File specified does not exist, or is irregular." << '\n';
+    a PDF but broken,or encrypted or a non-PDF file.
+    Passing ec makes it return false instead of throwing
+    when the path can't be checked, for example inside a
+    folder we have no permission to open.*/
+    std::error_code ec;
+    if(!std::filesystem::is_regular_file(filepath, ec)){
+        std::cerr << "File does not exist, is irregular, or can't be accessed: " << filepath << '\n';
         return std::nullopt;
     }
 
@@ -21,6 +27,7 @@ std::optional<std::vector<std::string>> page_extractor(const std::filesystem::pa
     int fds[2];
     if(pipe(fds) == -1){
         std::cerr << "Could not create a pipe for " << filepath << '\n';
+        return std::nullopt;
     };
     pid_t PID = fork();
     if(PID < 0){
