@@ -13,7 +13,7 @@ std::optional<std::vector<std::string>> page_extractor(const std::filesystem::pa
         return std::nullopt;
     }
 
-    /* Step 2: fork() to run 
+    /* fork() to run 
     "pdftotext filepath -"
     and use pipe() and dup2() to redirect
     its output to this program.
@@ -70,5 +70,19 @@ std::optional<std::vector<std::string>> page_extractor(const std::filesystem::pa
         std::cerr << "pdftotext failed on " << filepath << '\n';
         return std::nullopt;
     }
-    //Step 4: Split on \f (what is that) and return the list of pages.
+    /*Split pages by \f, 
+    assemble list of pages
+    and return it. 
+    */
+    std::size_t start = 0;
+    std::vector<std::string> pages;
+    for(std::size_t i = 0; i < output.size(); i++){
+        char c = output[i];
+        if(c == '\f'){
+            pages.push_back(output.substr(start, i-start));
+            start = i+1;
+        }
+    }
+    if(start < output.size()) pages.push_back(output.substr(start,output.size()-start));
+    return pages;
 }
