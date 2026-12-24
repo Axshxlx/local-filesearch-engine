@@ -1,0 +1,74 @@
+#include "extract_pages.hpp"
+
+std::optional<std::vector<std::string>> page_extractor(const std::filesystem::path& filepath){
+    /* Checks whether the file is a 
+    regular file, like a PDF named notes.pdf
+    versus a folder called notes.pdf (irregular). If the
+    file specified does not exist, is_regular_file()
+    returns false.
+    pdftotext handles the possibilities of the file being
+    a PDF but broken,or encrypted or a non-PDF file.*/
+    if(!std::filesystem::is_regular_file(filepath)){
+        std::cerr << "File specified does not exist, or is irregular." << '\n';
+        return std::nullopt;
+    }
+
+    /* Step 2: fork() to run 
+    "pdftotext filepath -"
+    and use pipe() and dup2() to redirect
+    its output to this program.
+    */
+    int fds[2];
+    if(pipe(fds) == -1){
+        std::cerr << "Could not create a pipe for " << filepath << '\n';
+    };
+    pid_t PID = fork();
+    if(PID < 0){
+        std::cerr << "Could not create child process for " << filepath << '\n'; 
+        close(fds[0]);
+        close(fds[1]);
+        return std::nullopt;
+    }
+    if(PID==0){
+        /* Child process: runs "pdftotext path/to/file.pdf -".
+        We need to move the file
+        descriptor from its 
+        current slot to slot 1.
+        */
+        dup2(fds[1],1); 
+        close(fds[0]);
+        close(fds[1]);
+
+        execlp("pdftotext", "pdftotext", filepath.c_str(), "-", nullptr);
+        _exit(127);
+    }
+
+    /* Parent process: Close the read-permitted
+    file descriptor, and read from the write-permi
+    */
+    close(fds[1]);
+    char buf[4096];
+    std::string output;
+    ssize_t n;
+    while((n = read(fds[0],buf, sizeof(buf))) > 0) {
+        output.append(buf,n);
+    }
+    close(fds[0]);
+
+    int status;
+    if(waitpid(PID, &status, 0) == -1){
+        std::cerr << "Could not wait for pdftotext: " << filepath << '\n';
+        return std::nullopt;
+    }
+
+    if(n < 0){
+        std::cerr << "File read incompletely, or other reading error." << '\n';
+        return std::nullopt;
+    }
+
+    if(!WIFEXITED(status) || WEXITSTATUS(status) != 0){
+        std::cerr << "pdftotext failed on " << filepath << '\n';
+        return std::nullopt;
+    }
+    //Step 4: Split on \f (what is that) and return the list of pages.
+}
