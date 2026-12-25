@@ -20,6 +20,11 @@ add_library(extract extract/extract_pages.cpp)
 target_include_directories(extract PUBLIC extract)
 target_compile_options(extract PRIVATE -Wall -Wextra -Wpedantic)
 
+# index module
+add_library(index index/index.cpp)
+target_include_directories(index PUBLIC index)
+target_compile_options(index PRIVATE -Wall -Wextra -Wpedantic)
+
 # Tests
 include(FetchContent)
 FetchContent_Declare(
