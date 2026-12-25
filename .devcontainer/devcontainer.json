@@ -7,7 +7,7 @@
   },
   "remoteUser": "dev",
   "workspaceFolder": "/workspace",
-  "workspaceMount": "source=${localWorkspaceFolder},target=/workspace,type=bind",
+"workspaceMount": "source=${localWorkspaceFolder},target=/workspace,type=bind",
   // Uncomment once the USB stick is mounted at /mnt/usb on the host.
   // The container will not start if the folder is missing.
   // "mounts": ["source=/mnt/usb,target=/mnt/usb,type=bind,readonly"],
@@ -15,7 +15,8 @@
     "vscode": {
       "extensions": [
         "ms-vscode.cpptools",
-        "ms-vscode.cmake-tools"
+        "ms-vscode.cmake-tools",
+        "anthropic.claude-code"
       ]
     }
   },
