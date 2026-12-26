@@ -5,7 +5,9 @@ std::size_t Index::add_page(const std::filesystem::path& file, std::size_t pageN
     /* IDs are slots in page_table, so the new page's ID
     is the slot that push_back is about to fill. */
     const std::size_t pageID = page_table.size();
-    page_table.push_back(PageInfo{file, pageNum, tokens.size()});
+    auto [it, inserted] = pdfIDs.try_emplace(file, paths.size());
+    if(inserted) paths.push_back(file);
+    page_table.push_back(PageInfo{it->second, pageNum, tokens.size()});
     page_totalTokenCount += tokens.size();
 
     for(std::size_t position = 0; position < tokens.size(); position++){
@@ -36,6 +38,9 @@ const std::vector<Posting>* Index::postings(const std::string& term) const{
     return &it->second;
 }
 
+const std::filesystem::path& Index::get_filepath(std::size_t pdfID) const{
+    return paths[pdfID];
+}
 
 const PageInfo& Index::page_info(std::size_t pageID) const{
     return page_table[pageID];

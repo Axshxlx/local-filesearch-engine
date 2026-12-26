@@ -64,8 +64,25 @@ TEST(IndexTest, SamePageNumberInTwoPdfsStaysSeparate) {
     ASSERT_EQ(cache->size(), 2u);
     EXPECT_NE((*cache)[0].pageID, (*cache)[1].pageID);
     // Each ID has to lead back to its own PDF.
-    EXPECT_EQ(index.page_info((*cache)[0].pageID).file, "a.pdf");
-    EXPECT_EQ(index.page_info((*cache)[1].pageID).file, "b.pdf");
+    EXPECT_EQ(index.get_filepath(index.page_info((*cache)[0].pageID).pdfID), "a.pdf");
+    EXPECT_EQ(index.get_filepath(index.page_info((*cache)[1].pageID).pdfID), "b.pdf");
+}
+
+TEST(IndexTest, OutOfOrderPagesKeepTheirPdf) {
+    Index index;
+    const std::size_t page1_a = index.add_page("a.pdf", 1, {"cache"});
+    const std::size_t page1_b = index.add_page("b.pdf", 1, {"cache"});
+    const std::size_t page2_a = index.add_page("a.pdf", 2, {"cache"});
+
+    // add_page returns page IDs, so look up each page's PDF ID.
+    const std::size_t pdf1_a = index.page_info(page1_a).pdfID;
+    const std::size_t pdf1_b = index.page_info(page1_b).pdfID;
+    const std::size_t pdf2_a = index.page_info(page2_a).pdfID;
+
+    EXPECT_EQ(pdf1_a, pdf2_a);
+    EXPECT_NE(pdf1_a, pdf1_b);
+    EXPECT_EQ(index.get_filepath(pdf1_a), "a.pdf");
+    EXPECT_EQ(index.get_filepath(pdf1_b), "b.pdf");
 }
 
 // Page table
@@ -76,7 +93,7 @@ TEST(IndexTest, PageInfoHoldsFilePageNumberAndLength) {
     const std::size_t page = index.add_page("notes/a.pdf", 7, {"cache", "miss"});
 
     const PageInfo& info = index.page_info(page);
-    EXPECT_EQ(info.file, "notes/a.pdf");
+    EXPECT_EQ(index.get_filepath(info.pdfID), "notes/a.pdf");
     EXPECT_EQ(info.pageNum, 7u);
     EXPECT_EQ(info.tokenCount, 2u);
 }
