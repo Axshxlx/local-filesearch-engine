@@ -50,3 +50,8 @@ target_compile_definitions(extract_test PRIVATE
     FIXTURE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures")
 # The timeout turns a hang (a pipe nobody reads) into a failure.
 gtest_discover_tests(extract_test PROPERTIES TIMEOUT 30)
+
+add_executable(index_test tests/index_test.cpp)
+target_link_libraries(index_test PRIVATE index GTest::gtest_main)
+target_compile_options(index_test PRIVATE -Wall -Wextra -Wpedantic)
+gtest_discover_tests(index_test)
