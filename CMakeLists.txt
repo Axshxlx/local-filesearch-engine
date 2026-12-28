@@ -27,7 +27,8 @@ target_compile_options(index PRIVATE -Wall -Wextra -Wpedantic)
 
 # rank module
 add_library(rank rank/rank.cpp)
-target_include_directories(rank PUBLIC index)
+target_include_directories(rank PUBLIC rank)    
+target_link_libraries(rank PUBLIC index)     
 target_compile_options(rank PRIVATE -Wall -Wextra -Wpedantic)
 # Tests
 include(FetchContent)
@@ -60,3 +61,7 @@ target_link_libraries(index_test PRIVATE index GTest::gtest_main)
 target_compile_options(index_test PRIVATE -Wall -Wextra -Wpedantic)
 gtest_discover_tests(index_test)
 
+add_executable(rank_test tests/rank_test.cpp)
+target_link_libraries(rank_test PRIVATE rank GTest::gtest_main)
+target_compile_options(rank_test PRIVATE -Wall -Wextra -Wpedantic)
+gtest_discover_tests(rank_test)
