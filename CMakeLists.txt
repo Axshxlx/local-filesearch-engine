@@ -30,6 +30,12 @@ add_library(rank rank/rank.cpp)
 target_include_directories(rank PUBLIC rank)    
 target_link_libraries(rank PUBLIC index)     
 target_compile_options(rank PRIVATE -Wall -Wextra -Wpedantic)
+
+# CLI
+add_library(cli cli/cli.cpp)
+target_include_directories(cli PUBLIC cli)
+target_link_libraries(cli PUBLIC extract tokenizer index rank)
+
 # Tests
 include(FetchContent)
 FetchContent_Declare(
@@ -53,6 +59,7 @@ target_link_libraries(extract_test PRIVATE extract GTest::gtest_main)
 target_compile_options(extract_test PRIVATE -Wall -Wextra -Wpedantic)
 target_compile_definitions(extract_test PRIVATE
     FIXTURE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures")
+
 # The timeout turns a hang (a pipe nobody reads) into a failure.
 gtest_discover_tests(extract_test PROPERTIES TIMEOUT 30)
 
@@ -65,3 +72,6 @@ add_executable(rank_test tests/rank_test.cpp)
 target_link_libraries(rank_test PRIVATE rank GTest::gtest_main)
 target_compile_options(rank_test PRIVATE -Wall -Wextra -Wpedantic)
 gtest_discover_tests(rank_test)
+
+add_executable(filesearch main.cpp)
+target_link_libraries(filesearch PRIVATE cli)
