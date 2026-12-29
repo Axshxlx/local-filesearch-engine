@@ -1,0 +1,104 @@
+#include <algorithm>
+#include "extract_pages.hpp"
+#include "tokenizer.hpp"
+#include "rank.hpp"
+#include <string_view>
+#include "cli.hpp"
+#include <cctype>
+#include <iomanip>
+
+std::vector<std::filesystem::path> getSortedPDFPaths(const std::filesystem::path& start){
+    std::vector<std::filesystem::path> sortedPDFpaths;
+    for(const auto& entry : std::filesystem::recursive_directory_iterator(start, std::filesystem::directory_options::skip_permission_denied)){
+        auto file_extension = entry.path().extension().string();
+        for(char& c : file_extension) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+        if(entry.is_regular_file() && (file_extension == ".pdf")){
+            sortedPDFpaths.push_back(entry.path());
+        }
+    }
+
+    std::sort(sortedPDFpaths.begin(), sortedPDFpaths.end());
+    return sortedPDFpaths;
+}
+
+BuildResult buildIndex(const std::vector<std::filesystem::path>& sortedPaths){
+    BuildResult metadata;
+    for(const std::filesystem::path& filepath : sortedPaths){
+        const auto pages = page_extractor(filepath);
+        // if pages is not valid, then print an error for this PDF
+        if(!pages){
+            std::cerr << "Could not read " << filepath.c_str() << '\n';
+            metadata.failed++; // page could not be indexed
+            continue; // try the next page
+        }
+        // tokenize each page, and add it to the index
+        for(std::size_t pageNum = 0; pageNum < (*pages).size(); pageNum++){
+            std::vector<std::string> tokens = tokenize((*pages)[pageNum]);
+            metadata.index.add_page(filepath,pageNum+1,tokens);
+        }
+        metadata.indexed++; // note that a page was successfully indexed
+    }
+    return metadata;
+}
+
+void runSession(const Index& index, const std::filesystem::path& root, std::istream& in, std::ostream& out){
+    std:: string line; // holds the command entered by the user
+    while(true){
+        out << "> " << std::flush; // set up the prompt, which displays "> *your prompt*"
+        if(!std::getline(in,line)) break;
+        if(line==":q") break;
+        if(line.empty()) continue;
+        search(index,line,root,out);       
+    }
+}
+
+std::string formatPages(const std::vector<PageScore>& vec){
+    std::string pages;
+    for(std::size_t i = 0; i < vec.size(); i++){
+        pages += std::to_string(vec[i].pageNum);
+        if(i + 1 < vec.size()) pages += ", ";
+    }
+    return pages;
+}
+
+std::string shortenPath(const std::string& path, std::size_t maxWidth){
+    if(path.size() <= maxWidth) return path;
+
+    std::size_t cut = path.size() - (maxWidth - 3); // leave room for "..."
+    const std::size_t slash = path.find('/', cut);
+    if(slash != std::string::npos) cut = slash; // cut at a folder, not mid-name
+    return "..." + path.substr(cut);
+}
+
+void search(const Index& index, const std::string& query,
+            const std::filesystem::path& root, std::ostream& out){
+    constexpr std::size_t maxPathWidth = 50;
+
+    std::vector<std::string> tokenized_query = tokenize(query);
+    if(tokenized_query.empty()){
+        out << "no tokens in query" << '\n';
+        return;
+    }
+
+    std::vector<Result> results = compileResults(tokenized_query, index);
+
+    if(results.empty()){
+        out << "No results\n";
+        return;
+    }
+
+    out << std::left << std::fixed << std::setprecision(2);
+    out << std::setw(4) << "#" << std::setw(8) << "Score"
+        << std::setw(18) << "Pages" << "File\n";
+
+    for(std::size_t rank = 0; rank < results.size(); rank++){
+        const auto& result = results[rank];
+        const std::string relative =
+            std::filesystem::path(result.file).lexically_relative(root).string();
+
+        out << std::setw(4) << rank + 1
+            << std::setw(8) << result.score
+            << std::setw(18) << formatPages(result.pages)
+            << shortenPath(relative, maxPathWidth) << '\n';
+    }
+}
