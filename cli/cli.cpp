@@ -2,16 +2,17 @@
 #include "extract_pages.hpp"
 #include "tokenizer.hpp"
 #include "rank.hpp"
-#include <string>  
 #include <string_view>
 #include "cli.hpp"
+#include <cctype>
 #include <iomanip>
 
 std::vector<std::filesystem::path> getSortedPDFPaths(const std::filesystem::path& start){
     std::vector<std::filesystem::path> sortedPDFpaths;
-    for(const auto& entry : std::filesystem::recursive_directory_iterator(start)){
-        const auto file_extension = entry.path().extension();
-        if(entry.is_regular_file() && (file_extension == ".pdf" || file_extension == ".PDF" )){
+    for(const auto& entry : std::filesystem::recursive_directory_iterator(start, std::filesystem::directory_options::skip_permission_denied)){
+        auto file_extension = entry.path().extension().string();
+        for(char& c : file_extension) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+        if(entry.is_regular_file() && (file_extension == ".pdf")){
             sortedPDFpaths.push_back(entry.path());
         }
     }
@@ -33,7 +34,7 @@ BuildResult buildIndex(const std::vector<std::filesystem::path>& sortedPaths){
         // tokenize each page, and add it to the index
         for(std::size_t pageNum = 0; pageNum < (*pages).size(); pageNum++){
             std::vector<std::string> tokens = tokenize((*pages)[pageNum]);
-            metadata.index.add_page(filepath,pageNum,tokens);
+            metadata.index.add_page(filepath,pageNum+1,tokens);
         }
         metadata.indexed++; // note that a page was successfully indexed
     }
@@ -54,7 +55,7 @@ void runSession(const Index& index, const std::filesystem::path& root, std::istr
 std::string formatPages(const std::vector<PageScore>& vec){
     std::string pages;
     for(std::size_t i = 0; i < vec.size(); i++){
-        pages += std::to_string(vec[i].pageNum + 1);
+        pages += std::to_string(vec[i].pageNum);
         if(i + 1 < vec.size()) pages += ", ";
     }
     return pages;

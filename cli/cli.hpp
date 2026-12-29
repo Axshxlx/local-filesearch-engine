@@ -1,7 +1,9 @@
+#pragma once
 #include <filesystem>
 #include <vector>
 #include "index.hpp"
 #include <cstddef>
+#include <string>  
 #include <istream>
 #include <ostream>
 
