@@ -1,3 +1,4 @@
+#pragma once
 #include <filesystem>
 #include <unistd.h>
 #include <sys/wait.h>

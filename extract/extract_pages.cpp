@@ -15,7 +15,7 @@ std::optional<std::vector<std::string>> page_extractor(const std::filesystem::pa
     folder we have no permission to open.*/
     std::error_code ec;
     if(!std::filesystem::is_regular_file(filepath, ec)){
-        std::cerr << "File does not exist, is irregular, or can't be accessed: " << filepath << '\n';
+        std::cerr << "file does not exist, is irregular, or can't be accessed: " << filepath << '\n';
         return std::nullopt;
     }
 
@@ -26,12 +26,12 @@ std::optional<std::vector<std::string>> page_extractor(const std::filesystem::pa
     */
     int fds[2];
     if(pipe(fds) == -1){
-        std::cerr << "Could not create a pipe for " << filepath << '\n';
+        std::cerr << "could not create a pipe for " << filepath << '\n';
         return std::nullopt;
     };
     pid_t PID = fork();
     if(PID < 0){
-        std::cerr << "Could not create child process for " << filepath << '\n'; 
+        std::cerr << "could not create child process for " << filepath << '\n'; 
         close(fds[0]);
         close(fds[1]);
         return std::nullopt;
@@ -64,12 +64,12 @@ std::optional<std::vector<std::string>> page_extractor(const std::filesystem::pa
 
     int status;
     if(waitpid(PID, &status, 0) == -1){
-        std::cerr << "Could not wait for pdftotext: " << filepath << '\n';
+        std::cerr << "could not wait for pdftotext: " << filepath << '\n';
         return std::nullopt;
     }
 
     if(n < 0){
-        std::cerr << "File read incompletely, or other reading error." << '\n';
+        std::cerr << "file read incompletely, or other reading error" << '\n';
         return std::nullopt;
     }
 
