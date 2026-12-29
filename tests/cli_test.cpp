@@ -5,6 +5,7 @@
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
+#include <iterator>
 #include <regex>
 #include <sstream>
 #include <string>
@@ -63,6 +64,19 @@ std::string session_output(const Index& index, const fs::path& root, const std::
     std::ostringstream out;
     runSession(index, root, in, out);
     return out.str();
+}
+
+// The "search took" line that search() prints. The number varies by run.
+const std::regex kSearchTime(R"(search took \d+\.\d+ ms\n)");
+
+std::string without_time(const std::string& output) {
+    return std::regex_replace(output, kSearchTime, "");
+}
+
+std::size_t times_in(const std::string& output) {
+    return static_cast<std::size_t>(std::distance(
+        std::sregex_iterator(output.begin(), output.end(), kSearchTime),
+        std::sregex_iterator()));
 }
 
 BuildResult index_fixtures() {
@@ -141,6 +155,25 @@ TEST_F(CliTest, IndexesEveryFixture) {
     EXPECT_EQ(built.index.page_info(0).pageNum, 1u);  // stored from 1, not 0
 }
 
+TEST_F(CliTest, CountsEveryPageIncludingBlankOnes) {
+    add_fixture("blank_and_image.pdf", "a.pdf");  // 5 pages, 3 without text
+    add_fixture("all_blank.pdf", "b.pdf");        // 2 pages
+    write_file(dir_ / "broken.pdf", "not a pdf");  // adds no pages
+
+    EXPECT_EQ(buildIndex(getSortedPDFPaths(dir_)).pages, 7u);
+}
+
+TEST_F(CliTest, CountsPdfsWithNoWords) {
+    add_fixture("all_blank.pdf", "a.pdf");
+    add_fixture("blank_and_image.pdf", "b.pdf");  // some text, so not counted
+    write_file(dir_ / "broken.pdf", "not a pdf");  // failed, not "no text"
+
+    const BuildResult built = buildIndex(getSortedPDFPaths(dir_));
+
+    EXPECT_EQ(built.noText, 1u);
+    EXPECT_EQ(built.indexed, 2u);  // a PDF with no text still counts as indexed
+}
+
 TEST_F(CliTest, BrokenPdfDoesNotStopTheBuild) {
     // broken.pdf comes first, so the valid ones are only reached if it is skipped.
     write_file(dir_ / "broken.pdf", "These are just some notes.\n");
@@ -212,13 +245,14 @@ TEST_F(CliTest, QueryCaseDoesNotMatter) {
     const std::string lower = search_output(built.index, "alpha", kFixtures);
 
     ASSERT_FALSE(rows_in(lower).empty());  // so two failures cannot match
-    EXPECT_EQ(search_output(built.index, "ALPHA", kFixtures), lower);
+    EXPECT_EQ(without_time(search_output(built.index, "ALPHA", kFixtures)),
+              without_time(lower));
 }
 
 TEST_F(CliTest, MessagesWhenThereIsNothingToShow) {
     const BuildResult built = index_fixtures();
 
-    EXPECT_EQ(search_output(built.index, "zulu", kFixtures), "No results\n");
+    EXPECT_EQ(without_time(search_output(built.index, "zulu", kFixtures)), "No results\n");
     EXPECT_EQ(search_output(built.index, "???", kFixtures), "no tokens in query\n");
 }
 
@@ -242,6 +276,35 @@ TEST_F(CliTest, LongPathsAreShortened) {
     EXPECT_TRUE(shown.starts_with("...")) << shown;
     EXPECT_TRUE(shown.ends_with("notes.pdf")) << shown;
     EXPECT_LT(shown.size(), (fs::path(folder) / folder / "notes.pdf").string().size());
+}
+
+// Timing. Only that times are recorded and printed, never how long they are.
+
+TEST_F(CliTest, BuildTimesAreRecorded) {
+    const BuildResult built = index_fixtures();
+    const auto zero = std::chrono::steady_clock::duration::zero();
+
+    EXPECT_GT(built.extractTime, zero);
+    EXPECT_GT(built.textTime, zero);
+    EXPECT_GT(built.indexTime, zero);
+    EXPECT_GE(built.buildTime, built.extractTime + built.textTime + built.indexTime);
+}
+
+TEST_F(CliTest, BuildTimesPrintOnOneLine) {
+    std::ostringstream out;
+    printBuildTimes(index_fixtures(), out);
+
+    static const std::regex line(
+        R"(extract \d+\.\d+ s, text \d+\.\d+ s, index \d+\.\d+ s, build \d+\.\d+ s\n)");
+    EXPECT_TRUE(std::regex_match(out.str(), line)) << out.str();
+}
+
+TEST_F(CliTest, EachSearchPrintsItsTime) {
+    const BuildResult built = index_fixtures();
+
+    // One with results and one without. "???" and the blank line never search.
+    const std::string output = session_output(built.index, kFixtures, "bravo\nzulu\n???\n\n:q\n");
+    EXPECT_EQ(times_in(output), 2u) << output;
 }
 
 // runSession. A loop that never ends is caught by the timeout set in CMake.

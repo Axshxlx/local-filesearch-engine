@@ -22,9 +22,13 @@ std::vector<std::filesystem::path> getSortedPDFPaths(const std::filesystem::path
 }
 
 BuildResult buildIndex(const std::vector<std::filesystem::path>& sortedPaths){
+    using Clock = std::chrono::steady_clock;
+    const auto buildStart = Clock::now();
     BuildResult metadata;
     for(const std::filesystem::path& filepath : sortedPaths){
+        const auto extractStart = Clock::now();
         const auto pages = page_extractor(filepath);
+        metadata.extractTime += Clock::now() - extractStart;
         // if pages is not valid, then print an error for this PDF
         if(!pages){
             std::cerr << "Could not read " << filepath.c_str() << '\n';
@@ -32,13 +36,31 @@ BuildResult buildIndex(const std::vector<std::filesystem::path>& sortedPaths){
             continue; // try the next page
         }
         // tokenize each page, and add it to the index
+        bool hasWords = false;
         for(std::size_t pageNum = 0; pageNum < (*pages).size(); pageNum++){
+            const auto textStart = Clock::now();
             std::vector<std::string> tokens = tokenize((*pages)[pageNum]);
+            const auto indexStart = Clock::now();
+            if(!tokens.empty()) hasWords = true;
             metadata.index.add_page(filepath,pageNum+1,tokens);
+            metadata.textTime += indexStart - textStart;
+            metadata.indexTime += Clock::now() - indexStart;
         }
+        metadata.pages += pages->size();
+        if(!hasWords) metadata.noText++; // no search can find this PDF
         metadata.indexed++; // note that a page was successfully indexed
     }
+    metadata.buildTime = Clock::now() - buildStart;
     return metadata;
+}
+
+void printBuildTimes(const BuildResult& built, std::ostream& out){
+    using Seconds = std::chrono::duration<double>;
+    out << std::fixed << std::setprecision(3)
+        << "extract " << Seconds(built.extractTime).count() << " s, "
+        << "text " << Seconds(built.textTime).count() << " s, "
+        << "index " << Seconds(built.indexTime).count() << " s, "
+        << "build " << Seconds(built.buildTime).count() << " s\n";
 }
 
 void runSession(const Index& index, const std::filesystem::path& root, std::istream& in, std::ostream& out){
@@ -74,6 +96,8 @@ void search(const Index& index, const std::string& query,
             const std::filesystem::path& root, std::ostream& out){
     constexpr std::size_t maxPathWidth = 50;
 
+    // Timed from here to the end of ranking, so printing is left out.
+    const auto searchStart = std::chrono::steady_clock::now();
     std::vector<std::string> tokenized_query = tokenize(query);
     if(tokenized_query.empty()){
         out << "no tokens in query" << '\n';
@@ -81,13 +105,18 @@ void search(const Index& index, const std::string& query,
     }
 
     std::vector<Result> results = compileResults(tokenized_query, index);
+    const std::chrono::duration<double, std::milli> searchTime =
+        std::chrono::steady_clock::now() - searchStart;
+
+    out << std::fixed << std::setprecision(2);
 
     if(results.empty()){
         out << "No results\n";
+        out << "search took " << std::setprecision(3) << searchTime.count() << " ms\n";
         return;
     }
 
-    out << std::left << std::fixed << std::setprecision(2);
+    out << std::left;
     out << std::setw(4) << "#" << std::setw(8) << "Score"
         << std::setw(18) << "Pages" << "File\n";
 
@@ -101,4 +130,5 @@ void search(const Index& index, const std::string& query,
             << std::setw(18) << formatPages(result.pages)
             << shortenPath(relative, maxPathWidth) << '\n';
     }
+    out << "search took " << std::setprecision(3) << searchTime.count() << " ms\n";
 }

@@ -14,7 +14,9 @@ int main(int argc, char* argv[]) {
     }
 
     const BuildResult built = buildIndex(getSortedPDFPaths(argv[1]));
-    std::cout << built.indexed << " indexed, " << built.failed << " failed\n";
+    std::cout << built.indexed << " indexed, " << built.pages << " pages, "
+              << built.failed << " failed, " << built.noText << " with no text\n";
+    printBuildTimes(built, std::cout);
 
     runSession(built.index, argv[1], std::cin, std::cout);
     return 0;

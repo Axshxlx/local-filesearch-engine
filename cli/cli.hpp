@@ -1,6 +1,7 @@
 #pragma once
 #include <filesystem>
 #include <vector>
+#include <chrono>
 #include "index.hpp"
 #include <cstddef>
 #include <string>  
@@ -14,11 +15,23 @@
  * in said corpus were
  * successfully indexed,
  * and how many failed.
+ * Also counts the pages and
+ * the PDFs with no text, and
+ * holds how long the build
+ * took.
  */
 struct BuildResult{
     Index index;
     std::size_t failed = 0;
     std::size_t indexed = 0;
+    std::size_t pages = 0;      // in the indexed PDFs, blank ones included
+    std::size_t noText = 0;     // indexed PDFs with no words on any page
+
+    // Running totals over every PDF, failed ones included.
+    std::chrono::steady_clock::duration extractTime{};
+    std::chrono::steady_clock::duration textTime{};
+    std::chrono::steady_clock::duration indexTime{};
+    std::chrono::steady_clock::duration buildTime{};    // all of buildIndex
 };
 
 
@@ -54,9 +67,19 @@ std::vector<std::filesystem::path> getSortedPDFPaths(const std::filesystem::path
  * @return a BuildResult struct
  * containing an Index object
  * and the number of failed
- * and successfully indexed PDFs.
+ * and successfully indexed PDFs,
+ * with the build times.
  */
 BuildResult buildIndex(const std::vector<std::filesystem::path>& sortedPaths);
+
+/** Prints the build times on
+ * one line, in seconds.
+ * @param built the result of
+ * buildIndex
+ * @param out the stream to
+ * print to
+ */
+void printBuildTimes(const BuildResult& built, std::ostream& out);
 
 /** Polls for user input, and runs
  * a search on that input unless
@@ -90,7 +113,10 @@ void runSession(const Index& index, const std::filesystem::path& root, std::istr
  * as the search root
  * @param out the text stream
  * to which the ranked results
- * and other output are printed
+ * and other output are printed,
+ * followed by the time spent
+ * tokenizing the query and
+ * ranking
  * 
  * @returns void.
  */
