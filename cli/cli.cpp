@@ -7,9 +7,72 @@
 #include <cctype>
 #include <iomanip>
 
+IgnoreChoice chooseIgnoreFile(const std::optional<std::string>& flag,
+                              const std::filesystem::path& root){
+    IgnoreChoice choice;
+
+    /* Anything with the name counts, even a folder or a
+    broken link, so that parsing reports the problem
+    instead of the file being passed over. */
+    const auto present = [](const std::filesystem::path& file){
+        std::error_code ec;
+        return std::filesystem::symlink_status(file, ec).type()
+            != std::filesystem::file_type::not_found;
+    };
+
+    if(flag && !flag->empty()){
+        choice.file = *flag; // relative to the current directory
+    }
+    else if(present(root / ".filesearchignore")){
+        choice.file = root / ".filesearchignore";
+    }
+    else if(flag){
+        if(present(root / ".gitignore")){
+            choice.file = root / ".gitignore";
+        }
+        else{
+            choice.error = "--ignore: no .filesearchignore or .gitignore in " + root.string();
+        }
+    }
+
+    if(choice.file) choice.warnUnused = choice.file->filename() != ".gitignore";
+    return choice;
+}
+
+void printUnusedRules(const std::vector<IgnoreRule>& rules, const std::filesystem::path& file,
+                      std::ostream& out){
+    for(const IgnoreRule& rule : rules){
+        if(rule.used) continue;
+        out << "warning: " << file.string() << " line " << rule.line
+            << " matches nothing: " << rule.text << '\n';
+    }
+}
+
 std::vector<std::filesystem::path> getSortedPDFPaths(const std::filesystem::path& start){
+    std::vector<IgnoreRule> noRules;
+    return getSortedPDFPaths(start, noRules);
+}
+
+std::vector<std::filesystem::path> getSortedPDFPaths(const std::filesystem::path& start,
+                                                     std::vector<IgnoreRule>& rules){
     std::vector<std::filesystem::path> sortedPDFpaths;
-    for(const auto& entry : std::filesystem::recursive_directory_iterator(start, std::filesystem::directory_options::skip_permission_denied)){
+    std::filesystem::recursive_directory_iterator it(
+        start, std::filesystem::directory_options::skip_permission_denied);
+
+    for(; it != std::filesystem::recursive_directory_iterator(); ++it){
+        const auto& entry = *it;
+        /* As in git, a link to a folder is not a folder. The
+        walk does not follow it either. */
+        const bool isFolder = entry.is_directory() && !entry.is_symlink();
+
+        // Hidden folders are skipped whatever the rules say.
+        const bool hidden = isFolder && entry.path().filename().string().starts_with('.');
+
+        if(hidden || isIgnored(rules, entry.path().lexically_relative(start), isFolder)){
+            if(isFolder) it.disable_recursion_pending(); // never go inside
+            continue;
+        }
+
         auto file_extension = entry.path().extension().string();
         for(char& c : file_extension) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
         if(entry.is_regular_file() && (file_extension == ".pdf")){

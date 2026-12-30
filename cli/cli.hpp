@@ -1,8 +1,10 @@
 #pragma once
 #include <filesystem>
 #include <vector>
+#include <optional>
 #include <chrono>
 #include "index.hpp"
+#include "ignore.hpp"
 #include <cstddef>
 #include <string>  
 #include <istream>
@@ -37,6 +39,45 @@ struct BuildResult{
 
 
 
+/** Which ignore file to use. */
+struct IgnoreChoice{
+    std::optional<std::filesystem::path> file;  // empty: no ignore file
+    bool warnUnused = true;                     // false for a .gitignore
+    std::string error;                          // empty if the choice worked
+};
+
+/**
+ * Picks the ignore file. With no
+ * flag, that is .filesearchignore
+ * in root, if there is one. With
+ * --ignore it is .filesearchignore
+ * or else .gitignore, both in root.
+ * With --ignore=FILE it is FILE.
+ *
+ * @param flag empty if --ignore
+ * was not given, "" for --ignore,
+ * and FILE for --ignore=FILE
+ * @param root the searched folder
+ * @returns the choice. It holds an
+ * error if --ignore found neither
+ * file.
+ */
+IgnoreChoice chooseIgnoreFile(const std::optional<std::string>& flag,
+                              const std::filesystem::path& root);
+
+/**
+ * Prints a warning for each rule
+ * that matched nothing.
+ *
+ * @param rules the rules, after
+ * the walk
+ * @param file the ignore file
+ * they came from
+ * @param out the stream to print to
+ */
+void printUnusedRules(const std::vector<IgnoreRule>& rules, const std::filesystem::path& file,
+                      std::ostream& out);
+
 /** Given the start
  * directory for the
  * program, finds the
@@ -58,6 +99,30 @@ struct BuildResult{
  * and its subdirectories
  */
 std::vector<std::filesystem::path> getSortedPDFPaths(const std::filesystem::path& start);
+
+/**
+ * Follows the rules specified 
+ * in the ignorefile. 
+ * Gets the paths to PDFs in the
+ * start directory and its
+ * search directories, returning
+ * them in sorted order allowing
+ * the same PDF to get the same
+ * pdfID across runs, and avoiding
+ * that conflict for cache-based
+ * runs.
+ * An ignored folder
+ * is never entered, and neither is
+ * a hidden folder inside start.
+ *
+ * @param start the searched folder
+ * @param rules the ignore rules.
+ * Each one that matches is marked
+ * as used.
+ * @return the sorted PDF paths
+ */
+std::vector<std::filesystem::path> getSortedPDFPaths(const std::filesystem::path& start,
+                                                     std::vector<IgnoreRule>& rules);
 
 /** Builds the index given the
  * filepaths of PDFs of interest.

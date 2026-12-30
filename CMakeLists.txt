@@ -31,10 +31,15 @@ target_include_directories(rank PUBLIC rank)
 target_link_libraries(rank PUBLIC index)     
 target_compile_options(rank PRIVATE -Wall -Wextra -Wpedantic)
 
+# ignore file rules, used by cli
+add_library(ignore ignore/ignore.cpp)
+target_include_directories(ignore PUBLIC ignore)
+target_compile_options(ignore PRIVATE -Wall -Wextra -Wpedantic)
+
 # CLI
 add_library(cli cli/cli.cpp)
 target_include_directories(cli PUBLIC cli)
-target_link_libraries(cli PUBLIC extract tokenizer index rank)
+target_link_libraries(cli PUBLIC extract tokenizer index rank ignore)
 target_compile_options(cli PRIVATE -Wall -Wextra -Wpedantic)
 
 # Tests
@@ -80,6 +85,11 @@ target_compile_options(cli_test PRIVATE -Wall -Wextra -Wpedantic)
 target_compile_definitions(cli_test PRIVATE
     FIXTURE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures")
 gtest_discover_tests(cli_test PROPERTIES TIMEOUT 30)
+
+add_executable(ignore_test tests/ignore_test.cpp)
+target_link_libraries(ignore_test PRIVATE ignore GTest::gtest_main)
+target_compile_options(ignore_test PRIVATE -Wall -Wextra -Wpedantic)
+gtest_discover_tests(ignore_test PROPERTIES TIMEOUT 60)
 
 add_executable(filesearch main.cpp)
 target_link_libraries(filesearch PRIVATE cli)
