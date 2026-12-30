@@ -144,6 +144,123 @@ TEST_F(CliTest, SpacesAndApostrophesInNames) {
               (Paths{dir_ / "bob's notes" / "week 1.pdf", dir_ / "it's here.pdf"}));
 }
 
+// Ignore rules during the walk
+
+// The paths the walk returns, relative to root.
+Paths walk(const fs::path& root, std::vector<IgnoreRule>& rules) {
+    Paths found;
+    for (const fs::path& path : getSortedPDFPaths(root, rules)) {
+        found.push_back(path.lexically_relative(root));
+    }
+    return found;
+}
+
+std::vector<IgnoreRule> rules_from(const fs::path& file, const std::string& text) {
+    write_file(file, text);
+    return parseIgnoreFile(file).rules;
+}
+
+TEST_F(CliTest, WalkLeavesOutIgnoredFilesAndFolders) {
+    fs::create_directories(dir_ / "old" / "deeper");
+    fs::create_directories(dir_ / "week1" / "old");
+    for (const char* name : {"keep.pdf", "draft.pdf", "old/a.pdf", "old/deeper/b.pdf",
+                             "week1/c.pdf", "week1/old/d.pdf"}) {
+        write_file(dir_ / name, "");
+    }
+    std::vector<IgnoreRule> rules = rules_from(dir_ / "rules", "old/\ndraft.pdf\n");
+
+    EXPECT_EQ(walk(dir_, rules), (Paths{"keep.pdf", "week1/c.pdf"}));
+}
+
+TEST_F(CliTest, IgnoredFolderIsNeverEntered) {
+    fs::create_directory(dir_ / "old");
+    write_file(dir_ / "old" / "a.pdf", "");
+    // The second rule is only marked as used if the walk looks inside old.
+    std::vector<IgnoreRule> rules = rules_from(dir_ / "rules", "old/\n!a.pdf\n");
+
+    EXPECT_TRUE(walk(dir_, rules).empty());
+    EXPECT_TRUE(rules[0].used);
+    EXPECT_FALSE(rules[1].used);
+}
+
+TEST_F(CliTest, HiddenFoldersAreSkippedEvenIfARuleNamesThem) {
+    fs::create_directories(dir_ / ".cache");
+    fs::create_directories(dir_ / "sub" / ".git");
+    for (const char* name : {".cache/a.pdf", "sub/.git/b.pdf", "sub/c.pdf", ".hidden.pdf"}) {
+        write_file(dir_ / name, "");
+    }
+    std::vector<IgnoreRule> rules = rules_from(dir_ / "rules", "!.cache/\n!.git/\n");
+
+    EXPECT_EQ(walk(dir_, rules), (Paths{".hidden.pdf", "sub/c.pdf"}));
+}
+
+TEST_F(CliTest, TheSearchedFolderMayBeHidden) {
+    fs::create_directory(dir_ / ".notes");
+    write_file(dir_ / ".notes" / "a.pdf", "");
+
+    EXPECT_EQ(getSortedPDFPaths(dir_ / ".notes"), (Paths{dir_ / ".notes" / "a.pdf"}));
+}
+
+TEST_F(CliTest, TrailingSlashOnTheFolderDoesNotBreakAnchoredRules) {
+    fs::create_directory(dir_ / "old");
+    write_file(dir_ / "old" / "a.pdf", "");
+    std::vector<IgnoreRule> rules = rules_from(dir_ / "rules", "/old/a.pdf\n");
+
+    EXPECT_TRUE(getSortedPDFPaths(dir_.string() + "/", rules).empty());
+}
+
+// Which ignore file is used
+
+TEST_F(CliTest, NoFlagUsesOnlyFilesearchignore) {
+    write_file(dir_ / ".gitignore", "a\n");
+    EXPECT_FALSE(chooseIgnoreFile(std::nullopt, dir_).file);
+
+    write_file(dir_ / ".filesearchignore", "a\n");
+    EXPECT_EQ(chooseIgnoreFile(std::nullopt, dir_).file, dir_ / ".filesearchignore");
+}
+
+TEST_F(CliTest, BareFlagFallsBackToGitignore) {
+    EXPECT_FALSE(chooseIgnoreFile("", dir_).error.empty());  // neither exists
+
+    write_file(dir_ / ".gitignore", "a\n");
+    const IgnoreChoice git = chooseIgnoreFile("", dir_);
+    EXPECT_EQ(git.file, dir_ / ".gitignore");
+    EXPECT_FALSE(git.warnUnused);
+
+    write_file(dir_ / ".filesearchignore", "a\n");
+    const IgnoreChoice own = chooseIgnoreFile("", dir_);
+    EXPECT_EQ(own.file, dir_ / ".filesearchignore");
+    EXPECT_TRUE(own.warnUnused);
+}
+
+TEST_F(CliTest, NamedFileIsUsedEvenIfMissing) {
+    write_file(dir_ / ".filesearchignore", "a\n");
+
+    // Relative to the current directory, not to the searched folder.
+    const IgnoreChoice choice = chooseIgnoreFile("nope.txt", dir_);
+    EXPECT_EQ(choice.file, fs::path("nope.txt"));
+    EXPECT_TRUE(choice.error.empty());  // parsing it reports the problem
+}
+
+TEST_F(CliTest, FolderNamedFilesearchignoreIsNotPassedOver) {
+    fs::create_directory(dir_ / ".filesearchignore");
+
+    const IgnoreChoice choice = chooseIgnoreFile(std::nullopt, dir_);
+    ASSERT_TRUE(choice.file);
+    EXPECT_FALSE(parseIgnoreFile(*choice.file).error.empty());
+}
+
+TEST_F(CliTest, WarnsOnlyAboutRulesThatMatchedNothing) {
+    write_file(dir_ / "a.pdf", "");
+    write_file(dir_ / "notes.txt", "");  // a rule for a non-PDF still counts
+    std::vector<IgnoreRule> rules = rules_from(dir_ / "rules", "a.pdf\n*.txt\n\nmissing\n");
+    walk(dir_, rules);
+
+    std::ostringstream out;
+    printUnusedRules(rules, "rules", out);
+    EXPECT_EQ(out.str(), "warning: rules line 4 matches nothing: missing\n");
+}
+
 // buildIndex
 
 TEST_F(CliTest, IndexesEveryFixture) {
