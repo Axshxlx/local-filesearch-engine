@@ -3,6 +3,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <system_error>
 #include <utility>
 #include <vector>
 #include "cli.hpp"
@@ -30,8 +31,14 @@ int main(int argc, char* argv[]) {
         return 1;
     }
 
-    if (!std::filesystem::is_directory(folder)) {
-        std::cerr << "not a folder: " << folder << '\n';
+    // A folder that can't be looked at, such as an empty automount, sets ec.
+    std::error_code ec;
+    if (!std::filesystem::is_directory(folder, ec)) {
+        if (ec) {
+            std::cerr << folder << ": " << ec.message() << '\n';
+        } else {
+            std::cerr << "not a folder: " << folder << '\n';
+        }
         return 1;
     }
 
@@ -54,10 +61,14 @@ int main(int argc, char* argv[]) {
         std::cout << "No ignore file used\n";
     }
 
-    const std::vector<std::filesystem::path> paths = getSortedPDFPaths(folder, rules);
+    const CollectResult collected = getSortedPDFPaths(folder, rules);
+    if (!collected.error.empty()) {
+        std::cerr << collected.error << '\n';
+        return 1;
+    }
     if (choice.file && choice.warnUnused) printUnusedRules(rules, *choice.file, std::cerr);
 
-    const BuildResult built = buildIndex(paths);
+    const BuildResult built = buildIndex(collected.paths);
     std::cout << built.indexed << " indexed, " << built.pages << " pages, "
               << built.failed << " failed, " << built.noText << " with no text\n";
     printBuildTimes(built, std::cout);

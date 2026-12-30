@@ -6,6 +6,34 @@
 #include "cli.hpp"
 #include <cctype>
 #include <iomanip>
+#include <system_error>
+
+/* Helpers used only by this file. */
+namespace {
+
+/**
+ * Says whether a failure to look at
+ * one entry can be passed over: a
+ * link that leads nowhere or in a
+ * circle, or something we have no
+ * permission to see. Anything else,
+ * such as a drive that stopped
+ * answering, ends the walk.
+ * @param ec the error
+ * @returns true if the walk can go on
+ */
+bool canSkip(const std::error_code& ec){
+    return ec == std::errc::no_such_file_or_directory
+        || ec == std::errc::too_many_symbolic_link_levels
+        || ec == std::errc::permission_denied;
+}
+
+/** @returns a failed walk, naming the path and the reason */
+CollectResult walkFailed(const std::filesystem::path& path, const std::error_code& ec){
+    return CollectResult{{}, path.string() + ": " + ec.message()};
+}
+
+}  // namespace
 
 IgnoreChoice chooseIgnoreFile(const std::optional<std::string>& flag,
                               const std::filesystem::path& root){
@@ -13,11 +41,16 @@ IgnoreChoice chooseIgnoreFile(const std::optional<std::string>& flag,
 
     /* Anything with the name counts, even a folder or a
     broken link, so that parsing reports the problem
-    instead of the file being passed over. */
-    const auto present = [](const std::filesystem::path& file){
+    instead of the file being passed over. If the check
+    itself fails, that is reported too. */
+    const auto present = [&choice](const std::filesystem::path& file){
         std::error_code ec;
-        return std::filesystem::symlink_status(file, ec).type()
-            != std::filesystem::file_type::not_found;
+        const auto type = std::filesystem::symlink_status(file, ec).type();
+        if(type == std::filesystem::file_type::none){
+            choice.error = "cannot check for " + file.string() + ": " + ec.message();
+            return false;
+        }
+        return type != std::filesystem::file_type::not_found;
     };
 
     if(flag && !flag->empty()){
@@ -26,11 +59,11 @@ IgnoreChoice chooseIgnoreFile(const std::optional<std::string>& flag,
     else if(present(root / ".filesearchignore")){
         choice.file = root / ".filesearchignore";
     }
-    else if(flag){
+    else if(flag && choice.error.empty()){
         if(present(root / ".gitignore")){
             choice.file = root / ".gitignore";
         }
-        else{
+        else if(choice.error.empty()){
             choice.error = "--ignore: no .filesearchignore or .gitignore in " + root.string();
         }
     }
@@ -48,22 +81,39 @@ void printUnusedRules(const std::vector<IgnoreRule>& rules, const std::filesyste
     }
 }
 
-std::vector<std::filesystem::path> getSortedPDFPaths(const std::filesystem::path& start){
+CollectResult getSortedPDFPaths(const std::filesystem::path& start){
     std::vector<IgnoreRule> noRules;
     return getSortedPDFPaths(start, noRules);
 }
 
-std::vector<std::filesystem::path> getSortedPDFPaths(const std::filesystem::path& start,
-                                                     std::vector<IgnoreRule>& rules){
-    std::vector<std::filesystem::path> sortedPDFpaths;
-    std::filesystem::recursive_directory_iterator it(
-        start, std::filesystem::directory_options::skip_permission_denied);
+CollectResult getSortedPDFPaths(const std::filesystem::path& start,
+                                std::vector<IgnoreRule>& rules){
+    /* The walk below skips folders we may not read, and
+    would do that to start itself, giving an empty list.
+    So open start without that option first. */
+    std::error_code ec;
+    std::filesystem::directory_iterator(start, ec);
+    if(ec) return walkFailed(start, ec);
 
-    for(; it != std::filesystem::recursive_directory_iterator(); ++it){
+    std::filesystem::recursive_directory_iterator it(
+        start, std::filesystem::directory_options::skip_permission_denied, ec);
+    if(ec) return walkFailed(start, ec);
+
+    CollectResult result;
+    std::filesystem::path reading = start; // the folder to blame if moving on fails
+
+    /* increment() instead of ++, which would throw. */
+    for(; it != std::filesystem::recursive_directory_iterator(); it.increment(ec)){
         const auto& entry = *it;
+        reading = entry.path().parent_path();
+
         /* As in git, a link to a folder is not a folder. The
         walk does not follow it either. */
-        const bool isFolder = entry.is_directory() && !entry.is_symlink();
+        std::error_code entryError;
+        const bool isLink = entry.is_symlink(entryError);
+        if(entryError && !canSkip(entryError)) return walkFailed(entry.path(), entryError);
+        const bool isFolder = !isLink && entry.is_directory(entryError);
+        if(entryError && !canSkip(entryError)) return walkFailed(entry.path(), entryError);
 
         // Hidden folders are skipped whatever the rules say.
         const bool hidden = isFolder && entry.path().filename().string().starts_with('.');
@@ -72,16 +122,20 @@ std::vector<std::filesystem::path> getSortedPDFPaths(const std::filesystem::path
             if(isFolder) it.disable_recursion_pending(); // never go inside
             continue;
         }
+        if(isFolder) reading = entry.path(); // it is opened next
 
         auto file_extension = entry.path().extension().string();
         for(char& c : file_extension) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-        if(entry.is_regular_file() && (file_extension == ".pdf")){
-            sortedPDFpaths.push_back(entry.path());
-        }
-    }
+        if(file_extension != ".pdf") continue;
 
-    std::sort(sortedPDFpaths.begin(), sortedPDFpaths.end());
-    return sortedPDFpaths;
+        const bool isFile = entry.is_regular_file(entryError);
+        if(entryError && !canSkip(entryError)) return walkFailed(entry.path(), entryError);
+        if(isFile) result.paths.push_back(entry.path());
+    }
+    if(ec) return walkFailed(reading, ec); // never hand back part of the list
+
+    std::sort(result.paths.begin(), result.paths.end());
+    return result;
 }
 
 BuildResult buildIndex(const std::vector<std::filesystem::path>& sortedPaths){

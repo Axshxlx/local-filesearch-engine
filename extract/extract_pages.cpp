@@ -20,7 +20,7 @@ std::optional<std::vector<std::string>> page_extractor(const std::filesystem::pa
     }
 
     /* fork() to run 
-    "pdftotext filepath -"
+    "pdftotext -q filepath -"
     and use pipe() and dup2() to redirect
     its output to this program.
     */
@@ -37,7 +37,9 @@ std::optional<std::vector<std::string>> page_extractor(const std::filesystem::pa
         return std::nullopt;
     }
     if(PID==0){
-        /* Child process: runs "pdftotext path/to/file.pdf -".
+        /* Child process: runs "pdftotext -q path/to/file.pdf -".
+        -q keeps its syntax warnings off the terminal. A failure
+        still shows in the exit status, which the parent checks.
         We need to move the file
         descriptor from its 
         current slot to slot 1.
@@ -46,7 +48,7 @@ std::optional<std::vector<std::string>> page_extractor(const std::filesystem::pa
         close(fds[0]);
         close(fds[1]);
 
-        execlp("pdftotext", "pdftotext", filepath.c_str(), "-", nullptr);
+        execlp("pdftotext", "pdftotext", "-q", filepath.c_str(), "-", nullptr);
         _exit(127);
     }
 

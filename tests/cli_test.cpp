@@ -2,6 +2,9 @@
 
 #include <gtest/gtest.h>
 
+#include <sys/resource.h>
+#include <unistd.h>
+
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
@@ -80,7 +83,7 @@ std::size_t times_in(const std::string& output) {
 }
 
 BuildResult index_fixtures() {
-    return buildIndex(getSortedPDFPaths(kFixtures));
+    return buildIndex(getSortedPDFPaths(kFixtures).paths);
 }
 
 // Runs every test inside its own empty temporary folder, and deletes the
@@ -116,7 +119,7 @@ TEST_F(CliTest, PathsAreSortedAndIncludeSubfolders) {
         write_file(dir_ / name, "");
     }
 
-    EXPECT_EQ(getSortedPDFPaths(dir_),
+    EXPECT_EQ(getSortedPDFPaths(dir_).paths,
               (Paths{dir_ / "a.pdf", dir_ / "sub/c.pdf", dir_ / "sub/deeper/d.pdf",
                      dir_ / "z.pdf"}));
 }
@@ -128,11 +131,11 @@ TEST_F(CliTest, OnlyPdfFilesAreCollected) {
     fs::create_directory(dir_ / "x.pdf");
     write_file(dir_ / "x.pdf" / "readme.txt", "");
 
-    EXPECT_EQ(getSortedPDFPaths(dir_), (Paths{dir_ / "Mixed.Pdf", dir_ / "UPPER.PDF", dir_ / "lower.pdf"}));
+    EXPECT_EQ(getSortedPDFPaths(dir_).paths, (Paths{dir_ / "Mixed.Pdf", dir_ / "UPPER.PDF", dir_ / "lower.pdf"}));
 }
 
 TEST_F(CliTest, EmptyFolderGivesNoPaths) {
-    EXPECT_TRUE(getSortedPDFPaths(dir_).empty());
+    EXPECT_TRUE(getSortedPDFPaths(dir_).paths.empty());
 }
 
 TEST_F(CliTest, SpacesAndApostrophesInNames) {
@@ -140,8 +143,82 @@ TEST_F(CliTest, SpacesAndApostrophesInNames) {
     write_file(dir_ / "bob's notes" / "week 1.pdf", "");
     write_file(dir_ / "it's here.pdf", "");
 
-    EXPECT_EQ(getSortedPDFPaths(dir_),
+    EXPECT_EQ(getSortedPDFPaths(dir_).paths,
               (Paths{dir_ / "bob's notes" / "week 1.pdf", dir_ / "it's here.pdf"}));
+}
+
+// A walk that fails
+
+TEST_F(CliTest, MissingFolderIsAnErrorNotAThrow) {
+    CollectResult collected;
+    ASSERT_NO_THROW(collected = getSortedPDFPaths(dir_ / "nope"));
+
+    EXPECT_NE(collected.error.find((dir_ / "nope").string()), std::string::npos)
+        << collected.error;
+    EXPECT_TRUE(collected.paths.empty());
+}
+
+TEST_F(CliTest, UnreadableSearchedFolderIsAnError) {
+    if (geteuid() == 0) GTEST_SKIP() << "root can open every folder";
+
+    fs::create_directory(dir_ / "locked");
+    fs::permissions(dir_ / "locked", fs::perms::none);
+    const CollectResult collected = getSortedPDFPaths(dir_ / "locked");
+    fs::permissions(dir_ / "locked", fs::perms::owner_all);  // so TearDown can delete it
+
+    EXPECT_FALSE(collected.error.empty());
+}
+
+TEST_F(CliTest, UnreadableSubfolderIsSkipped) {
+    if (geteuid() == 0) GTEST_SKIP() << "root can open every folder";
+
+    write_file(dir_ / "a.pdf", "");
+    fs::create_directory(dir_ / "locked");
+    fs::permissions(dir_ / "locked", fs::perms::none);
+    const CollectResult collected = getSortedPDFPaths(dir_);
+    fs::permissions(dir_ / "locked", fs::perms::owner_all);
+
+    EXPECT_TRUE(collected.error.empty()) << collected.error;
+    EXPECT_EQ(collected.paths, Paths{dir_ / "a.pdf"});
+}
+
+TEST_F(CliTest, FailurePartWayGivesNoPartialList) {
+    // The walk holds one open file per level, so a low limit on open files
+    // makes it fail part way down, after it has already found a PDF.
+    fs::path deep = dir_;
+    for (int i = 0; i < 40; i++) {
+        deep /= "d";
+        fs::create_directory(deep);
+        write_file(deep / "a.pdf", "");
+    }
+
+    rlimit old_limit{};
+    ASSERT_EQ(getrlimit(RLIMIT_NOFILE, &old_limit), 0);
+    const int next_free = dup(0);
+    ASSERT_GE(next_free, 0);
+    close(next_free);
+    rlimit low = old_limit;
+    low.rlim_cur = static_cast<rlim_t>(next_free) + 10;
+
+    ASSERT_EQ(setrlimit(RLIMIT_NOFILE, &low), 0);
+    CollectResult collected;
+    EXPECT_NO_THROW(collected = getSortedPDFPaths(dir_));
+    ASSERT_EQ(setrlimit(RLIMIT_NOFILE, &old_limit), 0);
+
+    // Naming a folder a few levels down shows that the walk had started.
+    EXPECT_NE(collected.error.find("/d/d/d"), std::string::npos) << collected.error;
+    EXPECT_TRUE(collected.paths.empty());
+}
+
+TEST_F(CliTest, BrokenLinksDoNotStopTheWalk) {
+    write_file(dir_ / "a.pdf", "");
+    fs::create_symlink(dir_ / "nowhere", dir_ / "dangling.pdf");
+    fs::create_symlink(dir_ / "loop.pdf", dir_ / "loop.pdf");
+
+    const CollectResult collected = getSortedPDFPaths(dir_);
+
+    EXPECT_TRUE(collected.error.empty()) << collected.error;
+    EXPECT_EQ(collected.paths, Paths{dir_ / "a.pdf"});
 }
 
 // Ignore rules during the walk
@@ -149,7 +226,7 @@ TEST_F(CliTest, SpacesAndApostrophesInNames) {
 // The paths the walk returns, relative to root.
 Paths walk(const fs::path& root, std::vector<IgnoreRule>& rules) {
     Paths found;
-    for (const fs::path& path : getSortedPDFPaths(root, rules)) {
+    for (const fs::path& path : getSortedPDFPaths(root, rules).paths) {
         found.push_back(path.lexically_relative(root));
     }
     return found;
@@ -198,7 +275,7 @@ TEST_F(CliTest, TheSearchedFolderMayBeHidden) {
     fs::create_directory(dir_ / ".notes");
     write_file(dir_ / ".notes" / "a.pdf", "");
 
-    EXPECT_EQ(getSortedPDFPaths(dir_ / ".notes"), (Paths{dir_ / ".notes" / "a.pdf"}));
+    EXPECT_EQ(getSortedPDFPaths(dir_ / ".notes").paths, (Paths{dir_ / ".notes" / "a.pdf"}));
 }
 
 TEST_F(CliTest, TrailingSlashOnTheFolderDoesNotBreakAnchoredRules) {
@@ -206,7 +283,7 @@ TEST_F(CliTest, TrailingSlashOnTheFolderDoesNotBreakAnchoredRules) {
     write_file(dir_ / "old" / "a.pdf", "");
     std::vector<IgnoreRule> rules = rules_from(dir_ / "rules", "/old/a.pdf\n");
 
-    EXPECT_TRUE(getSortedPDFPaths(dir_.string() + "/", rules).empty());
+    EXPECT_TRUE(getSortedPDFPaths(dir_.string() + "/", rules).paths.empty());
 }
 
 // Which ignore file is used
@@ -277,7 +354,7 @@ TEST_F(CliTest, CountsEveryPageIncludingBlankOnes) {
     add_fixture("all_blank.pdf", "b.pdf");        // 2 pages
     write_file(dir_ / "broken.pdf", "not a pdf");  // adds no pages
 
-    EXPECT_EQ(buildIndex(getSortedPDFPaths(dir_)).pages, 7u);
+    EXPECT_EQ(buildIndex(getSortedPDFPaths(dir_).paths).pages, 7u);
 }
 
 TEST_F(CliTest, CountsPdfsWithNoWords) {
@@ -285,7 +362,7 @@ TEST_F(CliTest, CountsPdfsWithNoWords) {
     add_fixture("blank_and_image.pdf", "b.pdf");  // some text, so not counted
     write_file(dir_ / "broken.pdf", "not a pdf");  // failed, not "no text"
 
-    const BuildResult built = buildIndex(getSortedPDFPaths(dir_));
+    const BuildResult built = buildIndex(getSortedPDFPaths(dir_).paths);
 
     EXPECT_EQ(built.noText, 1u);
     EXPECT_EQ(built.indexed, 2u);  // a PDF with no text still counts as indexed
@@ -297,11 +374,26 @@ TEST_F(CliTest, BrokenPdfDoesNotStopTheBuild) {
     add_fixture("three_pages.pdf", "c.pdf");
     add_fixture("blank_and_image.pdf", "d.pdf");
 
-    const BuildResult built = buildIndex(getSortedPDFPaths(dir_));
+    const BuildResult built = buildIndex(getSortedPDFPaths(dir_).paths);
 
     EXPECT_EQ(built.failed, 1u);
     EXPECT_EQ(built.indexed, 2u);
     EXPECT_EQ(rows_in(search_output(built.index, "charlie", dir_)).size(), 2u);
+}
+
+TEST_F(CliTest, BrokenPdfIsReportedWithoutPdftotextNoise) {
+    write_file(dir_ / "broken.pdf", "not a pdf");
+
+    // Captures the file descriptor, so pdftotext's own output is caught too.
+    testing::internal::CaptureStderr();
+    const BuildResult built = buildIndex({dir_ / "broken.pdf"});
+    const std::string errors = testing::internal::GetCapturedStderr();
+
+    EXPECT_EQ(built.failed, 1u);
+    EXPECT_EQ(built.indexed, 0u);
+    EXPECT_NE(errors.find("Could not read " + (dir_ / "broken.pdf").string()), std::string::npos)
+        << errors;
+    EXPECT_EQ(errors.find("Syntax"), std::string::npos) << errors;
 }
 
 TEST_F(CliTest, NoPathsGiveAnEmptyIndex) {
@@ -375,7 +467,7 @@ TEST_F(CliTest, MessagesWhenThereIsNothingToShow) {
 
 TEST_F(CliTest, PathsAreShownRelativeToRoot) {
     add_fixture("three_pages.pdf", "sub/notes.pdf");
-    const BuildResult built = buildIndex(getSortedPDFPaths(dir_));
+    const BuildResult built = buildIndex(getSortedPDFPaths(dir_).paths);
     const std::vector<Row> rows = rows_in(search_output(built.index, "bravo", dir_));
 
     ASSERT_EQ(rows.size(), 1u);
@@ -385,7 +477,7 @@ TEST_F(CliTest, PathsAreShownRelativeToRoot) {
 TEST_F(CliTest, LongPathsAreShortened) {
     const std::string folder(40, 'a');
     add_fixture("three_pages.pdf", fs::path(folder) / folder / "notes.pdf");
-    const BuildResult built = buildIndex(getSortedPDFPaths(dir_));
+    const BuildResult built = buildIndex(getSortedPDFPaths(dir_).paths);
     const std::vector<Row> rows = rows_in(search_output(built.index, "bravo", dir_));
 
     ASSERT_EQ(rows.size(), 1u);

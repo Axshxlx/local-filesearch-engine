@@ -39,6 +39,16 @@ struct BuildResult{
 
 
 
+/**
+ * What walking the searched folder
+ * gave: its PDFs, or the reason
+ * the walk failed.
+ */
+struct CollectResult{
+    std::vector<std::filesystem::path> paths;  // empty if the walk failed
+    std::string error;                         // "path: reason", empty if it worked
+};
+
 /** Which ignore file to use. */
 struct IgnoreChoice{
     std::optional<std::filesystem::path> file;  // empty: no ignore file
@@ -96,9 +106,13 @@ void printUnusedRules(const std::vector<IgnoreRule>& rules, const std::filesyste
  * 
  * @return a sorted list of filepaths
  * to PDFs in the start directory
- * and its subdirectories
+ * and its subdirectories. If the
+ * directory can't be opened or
+ * walked through, an error and no
+ * paths. Subdirectories we have no
+ * permission to read are skipped.
  */
-std::vector<std::filesystem::path> getSortedPDFPaths(const std::filesystem::path& start);
+CollectResult getSortedPDFPaths(const std::filesystem::path& start);
 
 /**
  * Follows the rules specified 
@@ -119,9 +133,10 @@ std::vector<std::filesystem::path> getSortedPDFPaths(const std::filesystem::path
  * @param rules the ignore rules.
  * Each one that matches is marked
  * as used.
- * @return the sorted PDF paths
+ * @return the sorted PDF paths,
+ * or an error, as above
  */
-std::vector<std::filesystem::path> getSortedPDFPaths(const std::filesystem::path& start,
+CollectResult getSortedPDFPaths(const std::filesystem::path& start,
                                                      std::vector<IgnoreRule>& rules);
 
 /** Builds the index given the
